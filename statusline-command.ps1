@@ -30,7 +30,7 @@ $cwd = Clean $json.workspace.current_dir
 if (-not $cwd) { $cwd = Clean $json.cwd }
 $model = Clean $json.model.display_name
 $effort = Clean $json.effort.level
-$usedCtx = $json.context_window.used_percentage
+$ctxWindow = $json.context_window
 $usedSession = $json.rate_limits.five_hour.used_percentage
 $usedWeek = $json.rate_limits.seven_day.used_percentage
 $weekReset = $json.rate_limits.seven_day.resets_at
@@ -58,10 +58,21 @@ if ($branch) { $segments += Paint '38;2;166;227;161' $branch }
 if ($model) { $segments += Paint '38;2;180;190;254' $model }
 if ($effort) { $segments += Paint '38;2;250;179;135' $effort }
 
-if (IsNumber $usedCtx) {
-    $ctx = Round $usedCtx
-    if ($ctx -ge 80) { $color = '38;2;243;139;168' } elseif ($ctx -ge 50) { $color = '38;2;249;226;175' } else { $color = '38;2;148;226;213' }
-    $segments += Paint $color "ctx:$ctx%"
+# Context tokens in use: input + cache tokens of the last request, as /context counts them.
+# Falls back to used_percentage of the window size when current_usage is absent
+$ctx = $null
+$usage = $ctxWindow.current_usage
+$parts = @($usage.input_tokens, $usage.cache_creation_input_tokens, $usage.cache_read_input_tokens) | Where-Object { IsNumber $_ }
+if ($parts) {
+    $ctx = [double]0
+    foreach ($part in $parts) { $ctx += [double]$part }
+} elseif ((IsNumber $ctxWindow.used_percentage) -and (IsNumber $ctxWindow.context_window_size)) {
+    $ctx = [double]$ctxWindow.used_percentage * [double]$ctxWindow.context_window_size / 100
+}
+if ($null -ne $ctx) {
+    # Yellow above 200K tokens, red above 300K
+    if ($ctx -gt 300000) { $color = '38;2;243;139;168' } elseif ($ctx -gt 200000) { $color = '38;2;249;226;175' } else { $color = '38;2;148;226;213' }
+    $segments += Paint $color "ctx:$(Round ($ctx / 1000))K"
 }
 
 if (IsNumber $usedSession) {
